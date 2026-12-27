@@ -1,14 +1,20 @@
 package com.example.myfistapp
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,6 +28,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -33,9 +41,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.launch
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -52,6 +73,8 @@ fun ProfilePickerScreen(
     onExit: () -> Unit
 ) {
     var deleting by remember { mutableStateOf<ShareProfile?>(null) }
+    // Курсор пульта внутри выбранной строки: null — сам ресурс, 1 — «Изменить», 2 — «Удалить»
+    var actionCursor by remember { mutableStateOf<Pair<String, Int>?>(null) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     // Первая строка списка (или кнопка «Добавить», если ресурсов ещё нет): сюда ставится курсор по трём быстрым «вверх»
@@ -60,14 +83,42 @@ fun ProfilePickerScreen(
     var showExitDialog by rememberSaveable { mutableStateOf(false) }
     androidx.activity.compose.BackHandler { showExitDialog = true }
 
+    val context = LocalContext.current
+    val appVersion = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "?"
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        topBar = { TopAppBar(title = { Text("Выберите сетевой ресурс") }) }
+        topBar = {
+            TopAppBar(
+                title = { Text("Выберите сетевой ресурс") },
+                // Логотип программы в левом верхнем углу
+                navigationIcon = {
+                    Image(
+                        painter = painterResource(R.drawable.ic_launcher_foreground),
+                        contentDescription = "Логотип",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .padding(start = 12.dp)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                    )
+                }
+            )
+        }
     ) { padding ->
-        LazyColumn(
-            state = listState,
+        Box(
             modifier = Modifier
                 .padding(padding)
+                .fillMaxSize()
+        ) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(bottom = 32.dp),
+            modifier = Modifier
                 .fillMaxSize()
                 // Три быстрых «вверх» — курсор на самую верхнюю строку
                 .onTripleUp {
@@ -86,19 +137,81 @@ fun ProfilePickerScreen(
                 }
             }
             items(profiles, key = { it.id }) { profile ->
+                val activeColumn = actionCursor?.takeIf { it.first == profile.id }?.second
                 ListItem(
                     modifier = Modifier
                         .then(if (profile.id == profiles.first().id) Modifier.focusRequester(firstRow) else Modifier)
+                        .onFocusChanged {
+                            // Ушли на другой ресурс или на кнопку «Добавить» — курсор снова на самом ресурсе
+                            if (!it.isFocused && actionCursor?.first == profile.id) actionCursor = null
+                        }
+                        .onPreviewKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            val col = actionCursor?.takeIf { it.first == profile.id }?.second
+                            val center = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                            when {
+                                e.key == Key.DirectionRight && col == null -> {
+                                    actionCursor = profile.id to 1; true
+                                }
+                                e.key == Key.DirectionRight && col == 1 -> {
+                                    actionCursor = profile.id to 2; true
+                                }
+                                e.key == Key.DirectionRight && col == 2 -> true
+                                e.key == Key.DirectionLeft && col == 1 -> {
+                                    actionCursor = null; true
+                                }
+                                e.key == Key.DirectionLeft && col == 2 -> {
+                                    actionCursor = profile.id to 1; true
+                                }
+                                // Вверх/вниз с кнопок — возврат к списку ресурсов: снимаем курсор с кнопки
+                                // и отдаём клавишу обычной навигации по строкам списка
+                                (e.key == Key.DirectionUp || e.key == Key.DirectionDown) && col != null -> {
+                                    actionCursor = null; false
+                                }
+                                center && col == 1 -> {
+                                    onEdit(profile.id); true
+                                }
+                                center && col == 2 -> {
+                                    deleting = profile; true
+                                }
+                                else -> false
+                            }
+                        }
                         .clickable { onSelect(profile.id) },
                     headlineContent = { Text(profile.name.ifBlank { profile.path }) },
                     supportingContent = { Text(profile.path) },
                     trailingContent = {
                         androidx.compose.foundation.layout.Row {
-                            IconButton(onClick = { onEdit(profile.id) }) {
-                                Icon(Icons.Default.Edit, contentDescription = "Изменить")
+                            // Кнопки не берут фокус сами: курсором в строке управляет обработчик выше
+                            IconButton(
+                                onClick = { onEdit(profile.id) },
+                                modifier = Modifier
+                                    .focusProperties { canFocus = false }
+                                    .background(
+                                        color = if (activeColumn == 1) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        shape = CircleShape
+                                    )
+                            ) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = "Изменить",
+                                    tint = if (activeColumn == 1) MaterialTheme.colorScheme.onPrimary else LocalContentColor.current
+                                )
                             }
-                            IconButton(onClick = { deleting = profile }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Удалить")
+                            IconButton(
+                                onClick = { deleting = profile },
+                                modifier = Modifier
+                                    .focusProperties { canFocus = false }
+                                    .background(
+                                        color = if (activeColumn == 2) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                        shape = CircleShape
+                                    )
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Удалить",
+                                    tint = if (activeColumn == 2) MaterialTheme.colorScheme.onPrimary else LocalContentColor.current
+                                )
                             }
                         }
                     }
@@ -106,7 +219,7 @@ fun ProfilePickerScreen(
                 HorizontalDivider()
             }
             item {
-                Button(
+                FocusButton(
                     onClick = onAdd,
                     modifier = Modifier
                         .then(if (profiles.isEmpty()) Modifier.focusRequester(firstRow) else Modifier)
@@ -114,6 +227,16 @@ fun ProfilePickerScreen(
                         .padding(16.dp)
                 ) { Text("Добавить ресурс") }
             }
+        }
+        // Номер версии в правом нижнем углу
+        Text(
+            text = "Версия $appVersion",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(12.dp)
+        )
         }
     }
 
@@ -123,12 +246,12 @@ fun ProfilePickerScreen(
             title = { Text("Выход") },
             text = { Text("Выйти из приложения?") },
             confirmButton = {
-                TextButton(onClick = {
+                FocusTextButton(onClick = {
                     showExitDialog = false
                     onExit()
                 }) { Text("Выйти") }
             },
-            dismissButton = { TextButton(onClick = { showExitDialog = false }) { Text("Отмена") } }
+            dismissButton = { FocusTextButton(onClick = { showExitDialog = false }) { Text("Отмена") } }
         )
     }
 
@@ -138,12 +261,13 @@ fun ProfilePickerScreen(
             title = { Text("Удалить ресурс?") },
             text = { Text("«${profile.name.ifBlank { profile.path }}» будет удалён из списка вместе с сохранённым списком фильмов. Файлы на сервере не затрагиваются.") },
             confirmButton = {
-                TextButton(onClick = {
+                FocusTextButton(onClick = {
                     deleting = null
+                    actionCursor = null
                     onDelete(profile.id)
                 }) { Text("Удалить") }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Отмена") } }
+            dismissButton = { FocusTextButton(onClick = { deleting = null }) { Text("Отмена") } }
         )
     }
 }
@@ -224,7 +348,7 @@ fun ProfileEditScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth().then(m)
             ) }
-            Button(
+            FocusButton(
                 onClick = {
                     val cleanPath = path.trim()
                     val profile = ShareProfile(

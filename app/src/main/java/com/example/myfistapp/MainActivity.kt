@@ -360,7 +360,7 @@ fun MoviesScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { dismissedWarning = true }) { Text("OK") }
+                FocusTextButton(onClick = { dismissedWarning = true }) { Text("OK") }
             }
         )
     }
@@ -449,7 +449,7 @@ private fun AboutButton() {
                     )
                 }
             },
-            confirmButton = { TextButton(onClick = { show = false }) { Text("OK") } }
+            confirmButton = { FocusTextButton(onClick = { show = false }) { Text("OK") } }
         )
     }
 }
@@ -1139,8 +1139,8 @@ fun SettingsScreen(
                 Text(resourcePath, style = MaterialTheme.typography.bodySmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = onEditResource, modifier = Modifier.weight(1f)) { Text("Изменить") }
-                Button(onClick = onSwitchResource, modifier = Modifier.weight(1f)) { Text("Сменить ресурс") }
+                FocusButton(onClick = onEditResource, modifier = Modifier.weight(1f)) { Text("Изменить") }
+                FocusButton(onClick = onSwitchResource, modifier = Modifier.weight(1f)) { Text("Сменить ресурс") }
             }
             HorizontalDivider()
             OkToType { m -> OutlinedTextField(
@@ -1211,7 +1211,7 @@ fun SettingsScreen(
             }
             Text("Кэш сканирования", style = MaterialTheme.typography.labelLarge)
             for (profile in profiles) {
-                Button(
+                FocusButton(
                     onClick = { confirmClearCache = profile },
                     modifier = Modifier.fillMaxWidth(),
                     colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors()
@@ -1225,7 +1225,7 @@ fun SettingsScreen(
                     )
                 }
             }
-            Button(
+            FocusButton(
                 onClick = { onSave(initial.copy(tmdbKey = tmdbKey.trim(), showOverlay = showOverlay, showSubtitles = showSubtitles)) },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1243,14 +1243,14 @@ fun SettingsScreen(
                 Text("Сохранённый список папок и фильмов ресурса «${target.name.ifBlank { target.path }}» будет удалён. Следующее сканирование этого ресурса начнётся с нуля. Остальные ресурсы не затрагиваются.")
             },
             confirmButton = {
-                TextButton(onClick = {
+                FocusTextButton(onClick = {
                     confirmClearCache = null
                     clearedIds = clearedIds + target.id
                     onClearProfileCache(target.id)
                 }) { Text("Сбросить") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClearCache = null }) { Text("Отмена") }
+                FocusTextButton(onClick = { confirmClearCache = null }) { Text("Отмена") }
             }
         )
     }
