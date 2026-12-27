@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.selection.toggleable
@@ -754,6 +756,8 @@ private fun MovieList(
         // Пока фокус в верхнем меню, алфавитный указатель скрыт: он перекрывает это меню.
         val topBarRequester = remember { FocusRequester() }
         var topBarFocused by remember { mutableStateOf(false) }
+        // Реальная высота верхней панели: указатель размещается ниже неё
+        var topBarHeightPx by remember { mutableStateOf(0) }
         Column(modifier = Modifier.fillMaxSize()) {
             // Одна компактная строка вместо шапки «Фильмы»: навигация, состояние сканирования и кнопки.
             // Закреплена над списком и не прокручивается вместе с ним.
@@ -762,6 +766,7 @@ private fun MovieList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { topBarFocused = it.hasFocus }
+                    .onSizeChanged { topBarHeightPx = it.height }
                     .background(MaterialTheme.colorScheme.surface)
             ) {
                 if (onBack != null) {
@@ -896,12 +901,14 @@ private fun MovieList(
             val entries = letterTargets.entries.toList()
             // Сколько букв помещается по высоте (в альбомной ориентации — меньше), остальные уходят в новые колонки
             val itemHeight = with(androidx.compose.ui.platform.LocalDensity.current) { 12.sp.toDp() } + 2.dp
-            val perColumn = ((availableHeight - 16.dp) / itemHeight).toInt().coerceAtLeast(1)
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            // Указатель живёт в области под верхней панелью: высота уменьшается на панель, центр сдвигается вниз на её половину
+            val topBarHeight = with(density) { topBarHeightPx.toDp() }
+            val perColumn = ((availableHeight - topBarHeight - 16.dp) / itemHeight).toInt().coerceAtLeast(1)
             val columns = entries.chunked(perColumn)
             // Во время прокрутки указатель уезжает за правый край, после остановки возвращается.
             // Сдвиг равен реальной ширине панели: она зависит от числа столбцов и длины подписей,
             // а фиксированные 160 dp не хватали при 4 и более столбцах.
-            val density = androidx.compose.ui.platform.LocalDensity.current
             var indexWidthPx by remember { mutableStateOf(0) }
             val hideDistance = with(density) { indexWidthPx.toDp() } + 8.dp
             val indexSlide by androidx.compose.animation.core.animateDpAsState(
@@ -912,7 +919,7 @@ private fun MovieList(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .onSizeChanged { indexWidthPx = it.width }
-                    .offset(x = indexSlide)
+                    .offset(x = indexSlide, y = topBarHeight / 2)
                     .padding(end = 2.dp)
                     .background(
                         MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
@@ -939,6 +946,9 @@ private fun MovieList(
                                 color = if (letterFocused) MaterialTheme.colorScheme.onPrimary
                                 else if (active) MaterialTheme.colorScheme.error else baseColor,
                                 modifier = Modifier
+                                    // Фиксированная высота ровно как в расчёте perColumn: иначе при другой плотности
+                                    // экрана или масштабе шрифта колонка выше экрана и нижние буквы обрезаются
+                                    .height(itemHeight)
                                     .then(if (isTarget) Modifier.focusRequester(indexRequester) else Modifier)
                                     .onFocusChanged { letterFocused = it.isFocused }
                                     .focusProperties {
@@ -985,7 +995,8 @@ private fun MovieList(
                                             }
                                         }
                                     }
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                    .padding(horizontal = 4.dp)
+                                    .wrapContentHeight(Alignment.CenterVertically)
                             )
                         }
                     }
