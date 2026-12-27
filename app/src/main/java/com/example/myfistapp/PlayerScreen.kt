@@ -287,6 +287,15 @@ private fun ExoPlayerScreen(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            private var ended = false
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                // Фильм доиграл до конца — закрываем плеер и возвращаемся в меню
+                if (playbackState == Player.STATE_ENDED && !ended) {
+                    ended = true
+                    onClose()
+                }
+            }
+
             override fun onPlayerError(e: PlaybackException) {
                 // ExoPlayer не смог (контейнер, видеокодек, звук) — пробуем VLC с программными декодерами
                 Log.e("PlayerScreen", "Playback error, switching to VLC", e)
