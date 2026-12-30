@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -61,6 +62,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -77,7 +79,10 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -1099,6 +1104,18 @@ internal fun OkToType(content: @Composable (Modifier) -> Unit) {
     }
 }
 
+/** Состояние пункта «Проверка обновления» в настройках. */
+private sealed interface UpdateCheckUi {
+    data object Idle : UpdateCheckUi
+    data object Checking : UpdateCheckUi
+    data class UpToDate(val version: String) : UpdateCheckUi
+    data class Available(val info: UpdateInfo) : UpdateCheckUi
+    data class Downloading(val info: UpdateInfo, val downloaded: Long, val total: Long) : UpdateCheckUi
+    data class NeedPermission(val version: String) : UpdateCheckUi
+    data class Installing(val version: String) : UpdateCheckUi
+    data class Error(val message: String) : UpdateCheckUi
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -1121,6 +1138,80 @@ fun SettingsScreen(
     val settingsScroll = androidx.compose.foundation.rememberScrollState()
     val settingsFirst = remember { FocusRequester() }
     val settingsScope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = LocalContext.current
+    val currentVersion = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        }.getOrDefault("")
+    }
+    var updateState by remember { mutableStateOf<UpdateCheckUi>(UpdateCheckUi.Idle) }
+    var pendingInstall by remember { mutableStateOf<Pair<File, String>?>(null) }
+    // Пользователь вернулся с экрана «Установка неизвестных приложений» — если разрешил, запускаем установщик
+    val installPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val pending = pendingInstall
+        pendingInstall = null
+        if (pending != null && pending.first.exists()) {
+            if (UpdateChecker.canInstallPackages(context)) {
+                val launched = runCatching { UpdateChecker.installApk(context, pending.first) }.isSuccess
+                updateState = if (launched) UpdateCheckUi.Installing(pending.second)
+                else UpdateCheckUi.Error("Не удалось открыть системный установщик")
+            } else {
+                updateState = UpdateCheckUi.Error("Установка из этого приложения запрещена. Разрешите её в настройках и проверьте обновление снова.")
+            }
+        }
+    }
+
+    fun checkUpdate() {
+        if (updateState is UpdateCheckUi.Checking || updateState is UpdateCheckUi.Downloading) return
+        updateState = UpdateCheckUi.Checking
+        settingsScope.launch {
+            updateState = try {
+                when (val result = withContext(Dispatchers.IO) { UpdateChecker.checkForUpdate(currentVersion) }) {
+                    is UpdateCheckResult.UpToDate -> UpdateCheckUi.UpToDate(result.currentVersion)
+                    is UpdateCheckResult.Available -> UpdateCheckUi.Available(result.info)
+                }
+            } catch (e: Exception) {
+                UpdateCheckUi.Error("Не удалось проверить обновления: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    fun startDownload(info: UpdateInfo) {
+        if (updateState is UpdateCheckUi.Downloading) return
+        updateState = UpdateCheckUi.Downloading(info, 0L, info.apkSize)
+        settingsScope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    UpdateChecker.downloadApk(
+                        url = info.apkUrl,
+                        dest = UpdateChecker.apkFile(context, info.version)
+                    ) { downloaded, total ->
+                        val full = if (total > 0L) total else info.apkSize
+                        // Обновляем прогресс в главном потоке
+                        settingsScope.launch {
+                            if (updateState is UpdateCheckUi.Downloading) {
+                                updateState = UpdateCheckUi.Downloading(info, downloaded, full)
+                            }
+                        }
+                    }
+                }
+                if (UpdateChecker.canInstallPackages(context)) {
+                    val launched = runCatching { UpdateChecker.installApk(context, file) }.isSuccess
+                    updateState = if (launched) UpdateCheckUi.Installing(info.version)
+                    else UpdateCheckUi.Error("Не удалось открыть системный установщик")
+                } else {
+                    pendingInstall = file to info.version
+                    updateState = UpdateCheckUi.NeedPermission(info.version)
+                    runCatching { installPermissionLauncher.launch(UpdateChecker.unknownSourcesSettingsIntent(context)) }
+                        .onFailure { updateState = UpdateCheckUi.Error("Не удалось открыть настройки разрешения установки") }
+                }
+            } catch (e: Exception) {
+                updateState = UpdateCheckUi.Error("Не удалось скачать обновление: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
@@ -1249,7 +1340,86 @@ fun SettingsScreen(
             ) {
                 Text("Сохранить")
             }
+            HorizontalDivider()
+            Text("Обновления", style = MaterialTheme.typography.labelLarge)
+            FocusButton(
+                onClick = { checkUpdate() },
+                enabled = updateState !is UpdateCheckUi.Checking && updateState !is UpdateCheckUi.Downloading,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (updateState is UpdateCheckUi.Checking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(Modifier.size(8.dp))
+                }
+                Text(if (updateState is UpdateCheckUi.Checking) "Проверка обновлений…" else "Проверка обновления")
+            }
+            Text(
+                when (val s = updateState) {
+                    UpdateCheckUi.Idle, UpdateCheckUi.Checking -> "Текущая версия: $currentVersion"
+                    is UpdateCheckUi.UpToDate -> "Установлена последняя версия: ${s.version}"
+                    is UpdateCheckUi.Available -> "Доступна новая версия ${s.info.version}"
+                    is UpdateCheckUi.Downloading -> "Загрузка обновления ${s.info.version}…"
+                    is UpdateCheckUi.NeedPermission -> "Разрешите установку из этого приложения в открывшихся настройках"
+                    is UpdateCheckUi.Installing -> "Открыт установщик версии ${s.version}. Следуйте подсказкам на экране."
+                    is UpdateCheckUi.Error -> s.message
+                },
+                style = MaterialTheme.typography.bodySmall
+            )
         }
+    }
+
+    (updateState as? UpdateCheckUi.Available)?.let { available ->
+        val info = available.info
+        val sizeMb = if (info.apkSize > 0) "%.1f МБ".format(info.apkSize / 1024.0 / 1024.0) else ""
+        AlertDialog(
+            onDismissRequest = { updateState = UpdateCheckUi.Idle },
+            title = { Text("Доступно обновление ${info.version}") },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())
+                ) {
+                    Text("Текущая версия: $currentVersion" + if (sizeMb.isNotEmpty()) ", размер обновления: $sizeMb." else ".")
+                    if (info.notes.isNotBlank()) Text(info.notes)
+                    Text("Установить обновление?", fontWeight = FontWeight.Bold)
+                }
+            },
+            confirmButton = {
+                FocusTextButton(onClick = { startDownload(info) }) { Text("Установить") }
+            },
+            dismissButton = {
+                FocusTextButton(onClick = { updateState = UpdateCheckUi.Idle }) { Text("Позже") }
+            }
+        )
+    }
+
+    (updateState as? UpdateCheckUi.Downloading)?.let { downloading ->
+        val progress = if (downloading.total > 0L) {
+            (downloading.downloaded.toFloat() / downloading.total).coerceIn(0f, 1f)
+        } else 0f
+        val mb = 1024L * 1024L
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Загрузка обновления ${downloading.info.version}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (downloading.total > 0L) {
+                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                        Text("${downloading.downloaded / mb} из ${downloading.total / mb} МБ (${(progress * 100).toInt()}%)")
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("Скачано ${downloading.downloaded / mb} МБ")
+                    }
+                }
+            },
+            confirmButton = {
+                FocusTextButton(onClick = {}, enabled = false) { Text("Загрузка…") }
+            }
+        )
     }
 
     if (confirmClearCache != null) {

@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.myfistapp"
         minSdk = 30
         targetSdk = 37
-        versionCode = 37
-        versionName = "1.2.13"
+        versionCode = 38
+        versionName = "1.2.14"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -92,6 +92,8 @@ dependencies {
     implementation(libs.slf4j.api)
     implementation(libs.bouncycastle)
     testImplementation(libs.junit)
+    // Настоящий org.json для локальных юнит-тестов (в android.jar лежат заглушки)
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

@@ -55,4 +55,13 @@ object Net {
             .callTimeout(20, TimeUnit.SECONDS)
             .build()
     }
+
+    /** Клиент для долгих загрузок (APK обновления ~60 МБ): без общего таймаута на весь вызов. */
+    val downloadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dns(smartDns)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
 }
