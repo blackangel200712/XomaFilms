@@ -993,6 +993,8 @@ private fun MovieList(
                                                 val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
                                                 listState.scrollBy(item.offset + item.size / 2f - center)
                                             }
+                                            // Курсор сразу переходит на выбранную строку (как при возврате стрелкой влево)
+                                            focusRow = pos to System.nanoTime()
                                         }
                                     }
                                     .padding(horizontal = 4.dp)
