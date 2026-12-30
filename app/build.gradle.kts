@@ -15,8 +15,8 @@ android {
         applicationId = "com.example.myfistapp"
         minSdk = 30
         targetSdk = 37
-        versionCode = 36
-        versionName = "1.2.12"
+        versionCode = 37
+        versionName = "1.2.13"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

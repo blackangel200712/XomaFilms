@@ -230,6 +230,8 @@ private fun ExoPlayerScreen(
     BackHandler(onBack = onClose)
 
     val resume = remember { ResumeStore(context) }
+    // Фильм доиграл до конца: при закрытии плеера позицию уже не сохраняем, чтобы не стереть отметку «просмотрен»
+    var playbackEnded by remember { mutableStateOf(false) }
     val player = remember {
         val factory = DefaultMediaSourceFactory(SmbDataSourceFactory(settings))
         // Большой буфер: по SMB данные приходят неровно, а битрейт mkv бывает высоким.
@@ -289,9 +291,11 @@ private fun ExoPlayerScreen(
         val listener = object : Player.Listener {
             private var ended = false
             override fun onPlaybackStateChanged(playbackState: Int) {
-                // Фильм доиграл до конца — закрываем плеер и возвращаемся в меню
+                // Фильм доиграл до конца — отмечаем как просмотренный, закрываем плеер и возвращаемся в меню
                 if (playbackState == Player.STATE_ENDED && !ended) {
                     ended = true
+                    playbackEnded = true
+                    resume.markWatched(movie.url)
                     onClose()
                 }
             }
@@ -361,7 +365,7 @@ private fun ExoPlayerScreen(
         player.addListener(listener)
         player.addAnalyticsListener(analytics)
         onDispose {
-            if (player.duration > 0) resume.save(movie.url, player.currentPosition, player.duration)
+            if (!playbackEnded && player.duration > 0) resume.save(movie.url, player.currentPosition, player.duration)
             player.removeAnalyticsListener(analytics)
             player.removeListener(listener)
             player.release()
@@ -412,7 +416,7 @@ private fun ExoPlayerScreen(
                 SmbStats.lastError?.let { append("\nSMB ошибка: $it") }
             }
             // Раз в 5 секунд запоминаем время, на котором остановились
-            if (System.currentTimeMillis() - lastSave > 5000 && player.duration > 0) {
+            if (!playbackEnded && System.currentTimeMillis() - lastSave > 5000 && player.duration > 0) {
                 lastSave = System.currentTimeMillis()
                 resume.save(movie.url, player.currentPosition, player.duration)
             }
@@ -427,7 +431,7 @@ private fun ExoPlayerScreen(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
-                    if (player.duration > 0) resume.save(movie.url, player.currentPosition, player.duration)
+                    if (!playbackEnded && player.duration > 0) resume.save(movie.url, player.currentPosition, player.duration)
                     wasPlaying = player.playWhenReady
                     player.pause()
                 }

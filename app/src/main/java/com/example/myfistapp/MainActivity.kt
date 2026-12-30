@@ -567,6 +567,8 @@ private fun MovieList(
     onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    // Время, на котором остановился просмотр, и отметка «просмотрен» (перечитывается при возврате из плеера)
+    val resumeStore = remember { ResumeStore(context) }
 
     // Ключ сортировки без пробелов: «а зори» и «в поле» стоят среди «аз…» и «вп…», как и в индексе
     fun sortKey(name: String) = name.lowercase().replace('ё', 'е').filterNot { it.isWhitespace() }
@@ -869,7 +871,10 @@ private fun MovieList(
                                     durationMs = meta.durationMs
                                 )
                             } else movie
-                            videoInfo(context, info)
+                            val details = videoInfo(context, info)
+                            // «просмотрен» для досмотренного до конца или «просмотрено до Ч:ММ:СС»
+                            val resume = resumeLabel(resumeStore.get(movie.url), resumeStore.isWatched(movie.url))
+                            if (resume != null) "$resume • $details" else details
                         }
                         val rating = ratings[movie.url]
                         if (rating == null) {

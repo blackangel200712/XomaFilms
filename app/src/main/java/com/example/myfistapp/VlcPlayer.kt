@@ -224,6 +224,8 @@ fun VlcPlayerScreen(
     }
 
     val resume = remember { ResumeStore(context) }
+    // Фильм доиграл до конца: при закрытии плеера позицию уже не сохраняем, чтобы не стереть отметку «просмотрен»
+    var playbackEnded by remember { mutableStateOf(false) }
     val libVlc = remember { LibVLC(context, arrayListOf("--network-caching=2000")) }
     // Локальный HTTP-мост поверх jcifs: VLC открывает обычную ссылку http://127.0.0.1:порт/…
     val bridge = remember(movie.url) {
@@ -304,7 +306,12 @@ fun VlcPlayerScreen(
                     MediaPlayer.Event.ESSelected -> logEvent("ESSelected id=${event.esChangedID}")
                     MediaPlayer.Event.SeekableChanged -> logEvent("Seekable=${event.seekable}")
                     MediaPlayer.Event.PausableChanged -> logEvent("Pausable=${event.pausable}")
-                    MediaPlayer.Event.EndReached -> { logEvent("EndReached"); onClose() }
+                    MediaPlayer.Event.EndReached -> {
+                        logEvent("EndReached")
+                        playbackEnded = true
+                        resume.markWatched(movie.url)
+                        onClose()
+                    }
                     MediaPlayer.Event.EncounteredError -> {
                         logEvent("EncounteredError")
                         if (!onFallback()) {
@@ -320,7 +327,7 @@ fun VlcPlayerScreen(
 
     DisposableEffect(mediaPlayer) {
         onDispose {
-            runCatching { resume.save(movie.url, mediaPlayer.time, mediaPlayer.length) }
+            if (!playbackEnded) runCatching { resume.save(movie.url, mediaPlayer.time, mediaPlayer.length) }
             // Сначала обрываем сокеты моста: VLC, ждущий данные, получит конец потока и не будет висеть.
             runCatching { bridge.abort() }
             // MediaPlayer.stop() синхронный: libvlc ждёт завершения входного потока, а тот может зависнуть
@@ -362,12 +369,12 @@ fun VlcPlayerScreen(
                 val lost = runCatching { mediaPlayer.media?.stats?.lostPictures ?: 0 }.getOrDefault(0)
                 if (lost >= 15) {
                     struggled = true
-                    if (duration > 0 && position > 0) resume.save(movie.url, position, duration)
+                    if (!playbackEnded && duration > 0 && position > 0) resume.save(movie.url, position, duration)
                     onStruggling()
                 }
             }
             // Раз в 5 секунд запоминаем время, на котором остановились
-            if (System.currentTimeMillis() - lastSave > 5000 && duration > 0 && position > 0) {
+            if (!playbackEnded && System.currentTimeMillis() - lastSave > 5000 && duration > 0 && position > 0) {
                 lastSave = System.currentTimeMillis()
                 resume.save(movie.url, position, duration)
             }
@@ -384,7 +391,7 @@ fun VlcPlayerScreen(
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
                 androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
-                    runCatching { resume.save(movie.url, mediaPlayer.time, mediaPlayer.length) }
+                    if (!playbackEnded) runCatching { resume.save(movie.url, mediaPlayer.time, mediaPlayer.length) }
                     wasPlaying = mediaPlayer.isPlaying
                     runCatching { mediaPlayer.pause() }
                     runCatching { mediaPlayer.detachViews() }
