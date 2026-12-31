@@ -1078,6 +1078,7 @@ private fun formatDuration(ms: Long): String {
 internal fun OkToType(content: @Composable (Modifier) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     androidx.compose.ui.platform.InterceptPlatformTextInput(
         interceptor = { request, next ->
             androidx.compose.runtime.snapshotFlow { editing }.first { it }
@@ -1089,10 +1090,22 @@ internal fun OkToType(content: @Composable (Modifier) -> Unit) {
                 .onFocusChanged { if (!it.hasFocus) editing = false }
                 .onPreviewKeyEvent { e ->
                     val ok = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
-                    if (ok && e.type == KeyEventType.KeyDown) {
-                        if (editing) keyboard?.show() else editing = true
-                        true
-                    } else false
+                    val down = e.key == Key.DirectionDown
+                    val up = e.key == Key.DirectionUp
+                    when {
+                        ok && e.type == KeyEventType.KeyDown -> {
+                            if (editing) keyboard?.show() else editing = true
+                            true
+                        }
+                        // Вне режима ввода стрелки вверх/вниз уводят фокус из поля,
+                        // иначе текстовое поле «съедает» их и с пульта не попасть к элементам ниже
+                        (down || up) && e.type == KeyEventType.KeyDown && !editing -> {
+                            focusManager.moveFocus(if (down) androidx.compose.ui.focus.FocusDirection.Down
+                            else androidx.compose.ui.focus.FocusDirection.Up)
+                            true
+                        }
+                        else -> false
+                    }
                 }
                 .pointerInput(Unit) {
                     awaitEachGesture {
@@ -1370,6 +1383,28 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall
             )
         }
+    }
+
+    (updateState as? UpdateCheckUi.UpToDate)?.let { upToDate ->
+        AlertDialog(
+            onDismissRequest = { updateState = UpdateCheckUi.Idle },
+            title = { Text("Проверка обновления") },
+            text = { Text("У вас установлена последняя версия: ${upToDate.version}.") },
+            confirmButton = {
+                FocusTextButton(onClick = { updateState = UpdateCheckUi.Idle }) { Text("OK") }
+            }
+        )
+    }
+
+    (updateState as? UpdateCheckUi.Error)?.let { error ->
+        AlertDialog(
+            onDismissRequest = { updateState = UpdateCheckUi.Idle },
+            title = { Text("Проверка обновления") },
+            text = { Text(error.message) },
+            confirmButton = {
+                FocusTextButton(onClick = { updateState = UpdateCheckUi.Idle }) { Text("OK") }
+            }
+        )
     }
 
     (updateState as? UpdateCheckUi.Available)?.let { available ->
