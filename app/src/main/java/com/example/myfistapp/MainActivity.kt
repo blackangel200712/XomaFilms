@@ -160,17 +160,8 @@ class MainActivity : ComponentActivity() {
                             showSettings = false
                         }
                     )
-                } else if (viewModel.activeProfileId == null) {
-                    // Начало сеанса: выбираем, с каким сетевым ресурсом работать
-                    ProfilePickerScreen(
-                        profiles = viewModel.profiles,
-                        onSelect = viewModel::selectProfile,
-                        onAdd = { editProfileId = "" },
-                        onEdit = { editProfileId = it },
-                        onDelete = viewModel::deleteProfile,
-                        onExit = { finish() }
-                    )
                 } else if (showSettings) {
+                    // Настройки открываются и из списка фильмов, и с экрана выбора ресурса (когда ресурс ещё не выбран)
                     BackHandler { showSettings = false }
                     SettingsScreen(
                         initial = viewModel.settings,
@@ -190,6 +181,17 @@ class MainActivity : ComponentActivity() {
                             lastPlayed = null
                             viewModel.closeProfile()
                         }
+                    )
+                } else if (viewModel.activeProfileId == null) {
+                    // Начало сеанса: выбираем, с каким сетевым ресурсом работать
+                    ProfilePickerScreen(
+                        profiles = viewModel.profiles,
+                        onSelect = viewModel::selectProfile,
+                        onAdd = { editProfileId = "" },
+                        onEdit = { editProfileId = it },
+                        onDelete = viewModel::deleteProfile,
+                        onOpenSettings = { showSettings = true },
+                        onExit = { finish() }
                     )
                 } else {
                     MoviesScreen(
@@ -424,7 +426,7 @@ private fun CompactTopBar(
 
 /** Кнопка «i» в кружке: открывает окно с информацией об авторах. */
 @Composable
-private fun AboutButton() {
+internal fun AboutButton() {
     var show by remember { mutableStateOf(false) }
     val aboutContext = androidx.compose.ui.platform.LocalContext.current
     val appVersion = remember {
@@ -1255,16 +1257,20 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Сетевой ресурс", style = MaterialTheme.typography.labelLarge)
-                Text(resourceName, style = MaterialTheme.typography.titleMedium)
-                Text(resourcePath, style = MaterialTheme.typography.bodySmall)
+            // Настройки, открытые с экрана выбора ресурса, показываются без блока ресурса:
+            // активного ресурса ещё нет, а менять ресурсы можно в самом списке
+            if (resourcePath.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Сетевой ресурс", style = MaterialTheme.typography.labelLarge)
+                    Text(resourceName, style = MaterialTheme.typography.titleMedium)
+                    Text(resourcePath, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    FocusButton(onClick = onEditResource, modifier = Modifier.weight(1f)) { Text("Изменить") }
+                    FocusButton(onClick = onSwitchResource, modifier = Modifier.weight(1f)) { Text("Сменить ресурс") }
+                }
+                HorizontalDivider()
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                FocusButton(onClick = onEditResource, modifier = Modifier.weight(1f)) { Text("Изменить") }
-                FocusButton(onClick = onSwitchResource, modifier = Modifier.weight(1f)) { Text("Сменить ресурс") }
-            }
-            HorizontalDivider()
             OkToType { m -> OutlinedTextField(
                 value = tmdbKey,
                 onValueChange = { tmdbKey = it },

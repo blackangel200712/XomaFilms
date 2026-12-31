@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -70,6 +71,7 @@ fun ProfilePickerScreen(
     onAdd: () -> Unit,
     onEdit: (String) -> Unit,
     onDelete: (String) -> Unit,
+    onOpenSettings: () -> Unit,
     onExit: () -> Unit
 ) {
     var deleting by remember { mutableStateOf<ShareProfile?>(null) }
@@ -106,6 +108,13 @@ fun ProfilePickerScreen(
                             .size(40.dp)
                             .clip(CircleShape)
                     )
+                },
+                // Верхнее меню: настройки и «о программе» (кнопки «сканировать заново» здесь нет — сканировать ещё нечего)
+                actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Default.Settings, contentDescription = "Настройки")
+                    }
+                    AboutButton()
                 }
             )
         }
